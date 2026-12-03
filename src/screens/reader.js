@@ -487,23 +487,31 @@ async function loadPrev() {
   rd.ploading = false;
 }
 
+// Drop the spent chapters that sit more than a viewport above the reader. Pick every block
+// from the geometry captured before the pass, then remove them and correct the scroll once:
+// per-block removals let the browser clamp the scroll on each shorter intermediate document,
+// and a correction issued during a gesture can be ignored, leaving the reader at the bottom
+// of the now much shorter buffer.
 function trimTop() {
-  while (true) {
-    const first = prose.querySelector(".ch-block");
-    if (!first || Number(first.dataset.idx) >= rd.cur - 2) break;
-    if (first.offsetTop + first.offsetHeight > scrollY() - viewH()) break;
-
-    const h = docH();
-    // read the position before the mutation: dropping a block can shorten the document past
-    // where we are, and the browser clamps the scroll on its own, so compensating off the
-    // post-removal value would subtract the height twice and throw the reader back a chapter
-    const y = scrollY();
-    releaseUrls(blockUrls.get(first));
-    first.remove();
-    rd.first = Number(first.dataset.idx) + 1;
-    renderPrevHint();
-    window.scrollTo(0, Math.max(0, y - (h - docH())));
+  const y = scrollY();
+  const h = docH();
+  const limit = y - viewH();
+  const drop = [];
+  for (const block of prose.querySelectorAll(".ch-block")) {
+    if (Number(block.dataset.idx) >= rd.cur - 2) break;
+    if (block.offsetTop + block.offsetHeight > limit) break;
+    drop.push(block);
   }
+  if (!drop.length) return;
+
+  for (const block of drop) {
+    releaseUrls(blockUrls.get(block));
+    block.remove();
+  }
+  const first = prose.querySelector(".ch-block");
+  rd.first = first ? Number(first.dataset.idx) : rd.last + 1;
+  renderPrevHint();
+  window.scrollTo(0, Math.max(0, y - (h - docH())));
   rebuildOffsets();
 }
 
@@ -612,7 +620,6 @@ const updateProgress = () => {
 
 let ticking = false;
 let idleTimer;
-let trimTick = 0;
 window.addEventListener(
   "scroll",
   () => {
@@ -630,9 +637,9 @@ window.addEventListener(
         setCurrent(topChapterIdx());
         updateProgress();
         ensureBuffer();
-        // a binge never idles long enough for the idle trim, shed old blocks on a timer — but
-        // never mid-gesture on a touch device, where moving the scroll fights the momentum
-        if (++trimTick % 120 === 0 && rd.last - rd.first > 20 && !gestureActive()) trimTop();
+        // never trim from here: a scroll correction issued mid-gesture is ignored on some
+        // browsers, and the shortened document then clamps the reader to the bottom of the
+        // buffer: the trim waits for the idle pass instead
         ticking = false;
       });
     }

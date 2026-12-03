@@ -146,12 +146,13 @@ test('keeps the reading position while buffering, trimming and a late image land
     expect(errors).toEqual([])
 })
 
-// the mid-scroll trim (reader.js:549) only fires once 20+ chapters sit in the DOM, and the
-// idle trim clears that buffer whenever the reader pauses: drive a long stream with short,
-// continuous steps so the buffer grows past the threshold, then hold the reader to "scrolling
-// down never goes back" while that trim runs
-test('never walks the reader backwards while a deep stream trims mid-scroll', async ({ page }) => {
-    const long = Array.from({ length: 60 }, (_, i) => ({ n: i + 1, t: `Chapter ${i + 1}` }))
+// a deep stream grows the DOM past 20 chapters. The old code trimmed from inside the scroll
+// handler, and a scroll correction issued mid-gesture is ignored on some browsers, so the
+// shortened document clamped the reader to the bottom of the buffer. Trimming now waits for
+// the idle pass: drive the stream with short continuous steps, prove no block disappears
+// while it runs, then prove the idle trim leaves the text under the reader where it was.
+test('never walks the reader backwards while a deep stream settles', async ({ page }) => {
+    const long = Array.from({ length: 200 }, (_, i) => ({ n: i + 1, t: `Chapter ${i + 1}` }))
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
 
@@ -187,6 +188,12 @@ test('never walks the reader backwards while a deep stream trims mid-scroll', as
             }
             return idx
         })(),
+        // the text under the reader's eye, used to prove an idle trim does not move them
+        under: (() => {
+            const el = document.elementFromPoint(Math.round(innerWidth / 2), Math.round(innerHeight * 0.3))
+            const block = el?.closest?.('.ch-block')
+            return { text: (el?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40), idx: block ? Number(block.dataset.idx) : null }
+        })(),
     }))
     const chapterOf = title => Number(String(title).match(/Chapter (\d+)/)?.[1] ?? 0)
 
@@ -204,26 +211,62 @@ test('never walks the reader backwards while a deep stream trims mid-scroll', as
     }
     expect(deepest.last - deepest.first, `never buffered a deep stream: ${JSON.stringify({ deepest, ...(await state()) })}`).toBeGreaterThan(20)
 
-    // keep stepping: every 120th scroll event runs the mid-scroll trim on the deep buffer
-    let previousChapter = chapterOf((await state()).title)
+    // keep stepping: the buffer is now deep, so the old mid-scroll trim would fire here. It
+    // must not: a scroll correction issued during a gesture is ignored on some browsers and
+    // the shortened document then clamps the reader to the bottom of the buffer, which is
+    // exactly the "scrolled for a few chapters and got thrown to a chapter boundary" bug.
+    // Drive the steps inside the page so a Playwright round trip cannot stall long enough to
+    // count as an idle pause.
+    const trace = await page.evaluate(async () => {
+        const out = []
+        for (let i = 0; i < 200; i++) {
+            window.scrollBy(0, 130)
+            await new Promise(resolve => setTimeout(resolve, 20))
+            const blocks = [...document.querySelectorAll('.ch-block')]
+            const edge = window.scrollY + 90
+            let actual = null
+            for (const block of blocks) {
+                if (block.offsetTop <= edge) actual = Number(block.dataset.idx)
+                else break
+            }
+            out.push({
+                step: i,
+                blocks: blocks.length,
+                y: Math.round(window.scrollY),
+                title: document.querySelector('#r-title')?.textContent ?? '',
+                actual,
+            })
+        }
+        return out
+    })
+    const trimmedMidScroll = []
     const regressions = []
     const mismatches = []
-    for (let i = 0; i < 200; i++) {
-        await page.evaluate(() => window.scrollBy(0, 130))
-        await page.waitForTimeout(20)
-        const now = await state()
+    let previousChapter = chapterOf(trace[0]?.title ?? '')
+    for (const now of trace) {
+        if (trimmedMidScroll.length === 0 && trace[now.step - 1] && now.blocks < trace[now.step - 1].blocks) {
+            trimmedMidScroll.push({ step: now.step, was: trace[now.step - 1].blocks, now: now.blocks })
+        }
         const chapter = chapterOf(now.title)
-        if (chapter < previousChapter) regressions.push({ step: i, was: previousChapter, now: chapter, y: now.y, blocks: now.blocks })
+        if (chapter < previousChapter) regressions.push({ step: now.step, was: previousChapter, now: chapter, y: now.y, blocks: now.blocks })
         previousChapter = Math.max(previousChapter, chapter)
         // the header drives the url, the progress bar and the saved resume point, so it has to
         // name the chapter the reader is actually looking at (fixture blocks are idx = chapter - 1)
         if (now.actual != null && chapter !== now.actual + 1) {
-            mismatches.push({ step: i, shown: chapter, actual: now.actual + 1, y: now.y, blocks: now.blocks })
+            mismatches.push({ step: now.step, shown: chapter, actual: now.actual + 1, y: now.y, blocks: now.blocks })
         }
     }
-    const end = await state()
-    console.log(JSON.stringify({ deepest: { first: deepest.first, last: deepest.last, blocks: deepest.blocks }, end, regressions: regressions.length, mismatches: mismatches.slice(0, 5) }, null, 1))
+    // no input from here on: the idle pass is the only thing allowed to trim, and it has to
+    // leave the text under the reader exactly where it was
+    const settled = await state()
+    await page.waitForTimeout(700)
+    const afterIdle = await state()
+    const end = { ...afterIdle }
+    console.log(JSON.stringify({ deepest: { first: deepest.first, last: deepest.last, blocks: deepest.blocks }, settled, afterIdle: { blocks: afterIdle.blocks, under: afterIdle.under }, end: { blocks: end.blocks, y: end.y }, regressions: regressions.length, mismatches: mismatches.slice(0, 5), trimmedMidScroll: trimmedMidScroll.slice(0, 5) }, null, 1))
 
+    expect(trimmedMidScroll, `the reader was trimmed mid-scroll:\n${JSON.stringify(trimmedMidScroll.slice(0, 10), null, 1)}`).toEqual([])
+    expect(afterIdle.blocks, `nothing trimmed after the reader settled: ${JSON.stringify({ settled, afterIdle })}`).toBeLessThan(settled.blocks)
+    expect(afterIdle.under, `the idle trim moved the reader:\n${JSON.stringify({ settled, afterIdle }, null, 1)}`).toEqual(settled.under)
     expect(regressions, `reader went backwards while only scrolling down:\n${JSON.stringify(regressions, null, 1)}`).toEqual([])
     expect(mismatches, `header named a chapter the reader was not looking at:\n${JSON.stringify(mismatches.slice(0, 10), null, 1)}`).toEqual([])
     expect(errors).toEqual([])
