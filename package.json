@@ -49,8 +49,9 @@
     "mux.js": "^6.3.0"
   },
   "overrides": {
-    "glob": "^14.0.5",
-    "tar": "^7.5.23"
+    "cross-spawn": "^7.1.2",
+    "glob": "^14.0.7",
+    "tar": "^8.1.0"
   },
   "patchedDependencies": {
     "@capacitor/cli@6.2.3": "patches/@capacitor%2Fcli@6.2.3.patch"
