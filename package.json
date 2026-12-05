@@ -44,14 +44,15 @@
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-fs": "^2.5.1",
     "@tauri-apps/plugin-http": "^2",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "hls.js": "^1.6.13",
     "mux.js": "^6.3.0"
   },
   "overrides": {
     "cross-spawn": "^7.1.2",
     "glob": "^14.0.7",
-    "tar": "^8.1.0"
+    "tar": "^8.1.0",
+    "minimatch": "^11.0.10"
   },
   "patchedDependencies": {
     "@capacitor/cli@6.2.3": "patches/@capacitor%2Fcli@6.2.3.patch"
