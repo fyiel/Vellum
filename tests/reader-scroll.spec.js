@@ -395,4 +395,50 @@ test.describe('touch device', () => {
         expect(settledAfter.blocks, `nothing trimmed after settling: ${JSON.stringify({ settledBefore, settledAfter })}`).toBeLessThan(settledBefore.blocks)
         expect(errors).toEqual([])
     })
+
+    // a finger held still fires no scroll events, so the idle timer used to run a trim while
+    // the gesture was still open. Safari then resolves the scroll correction against that
+    // gesture and drops the reader on a chapter boundary.
+    test('does not trim while a finger rests on the screen', async ({ page, context }) => {
+        const long = Array.from({ length: 80 }, (_, i) => ({ n: i + 1, t: `Chapter ${i + 1}` }))
+        const errors = []
+        page.on('pageerror', error => errors.push(error.message))
+
+        await page.route('**/read/api/series/**', route => route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({ key: 'nu:hold', kind: 'novel', title: 'Hold', status: 'ongoing' }),
+        }))
+        await page.route('**/read/api/chapters?**', route => route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({ slug: 'hold', chapters: long, total: long.length, errors: [] }),
+        }))
+        await page.route('**/read/api/chapter?**', route => {
+            const n = Number(new URL(route.request().url()).searchParams.get('n'))
+            return route.fulfill({
+                contentType: 'application/json',
+                body: JSON.stringify({ slug: 'hold', n, title: `Chapter ${n}`, html: body(n, 8) }),
+            })
+        })
+
+        const count = () => page.evaluate(() => document.querySelectorAll('.ch-block').length)
+
+        await page.goto(`${app}#/read/hold/1`)
+        await expect(page.locator('.ch-block').first()).toBeVisible()
+        for (let i = 0; i < 90; i++) {
+            await page.evaluate(() => window.scrollBy(0, 150))
+            await page.waitForTimeout(20)
+        }
+        const deep = await count()
+        expect(deep, 'no deep buffer to trim').toBeGreaterThan(20)
+
+        const cdp = await context.newCDPSession(page)
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 600 }] })
+        await page.waitForTimeout(700)
+        expect(await count(), 'the stream was trimmed while the finger was down').toBe(deep)
+
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await page.waitForTimeout(700)
+        expect(await count(), 'nothing trimmed after the finger lifted').toBeLessThan(deep)
+        expect(errors).toEqual([])
+    })
 })

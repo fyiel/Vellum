@@ -1,9 +1,17 @@
 import { defineConfig } from 'vite'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { execSync } from 'node:child_process'
 
 const API_TARGET = process.env.VITE_API_HOST ?? 'https://pumg.fyi'
 const VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url))).version
+const BUILD_SHA = (() => {
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+  } catch {
+    return 'dev'
+  }
+})()
 
 // precaches the whole build output so the web app boots offline. the cache name is
 // stamped from file names + contents, so a new deploy rotates the cache and the old
@@ -36,7 +44,7 @@ export default defineConfig({
 
   base: process.env.VITE_BASE || '/',
   plugins: [offlineShell()],
-  define: { __APP_VERSION__: JSON.stringify(VERSION) },
+  define: { __APP_VERSION__: JSON.stringify(VERSION), __BUILD_SHA__: JSON.stringify(BUILD_SHA) },
   clearScreen: false,
   server: {
     port: 5173,

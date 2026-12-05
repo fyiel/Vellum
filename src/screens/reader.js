@@ -131,6 +131,7 @@ prose.addEventListener(
 window.addEventListener("resize", rebuildOffsets);
 
 export async function showReader(slug, n) {
+  window.__vellumDebug?.('reader', { slug, n });
   // A chapter link can replace the current block before the scroll idle handler
   // runs. Persist the position while the old chapter's geometry still exists.
   if (state.view === "reader") posSave();
@@ -228,6 +229,7 @@ export const closeReader = () => {
 };
 
 async function startAt(slug, idx, p = 0) {
+  window.__vellumDebug?.('startAt', { slug, idx, p: Math.round(p * 100) / 100 });
   const gen = ++rd.gen;
   pendingShift = 0;
   Object.assign(rd, {
@@ -504,6 +506,7 @@ function trimTop() {
   }
   if (!drop.length) return;
 
+  const debug = { drop: drop.length, cur: rd.cur, y: Math.round(y), h };
   for (const block of drop) {
     releaseUrls(blockUrls.get(block));
     block.remove();
@@ -513,6 +516,13 @@ function trimTop() {
   renderPrevHint();
   window.scrollTo(0, Math.max(0, y - (h - docH())));
   rebuildOffsets();
+  window.__vellumDebug?.('trim', {
+    ...debug,
+    after: Math.round(scrollY()),
+    dh: Math.round(docH()),
+    blocks: prose.querySelectorAll(".ch-block").length,
+    first: rd.first,
+  });
 }
 
 function setCurrent(idx) {
@@ -520,6 +530,7 @@ function setCurrent(idx) {
   rd.cur = idx;
 
   const c = state.chapters[idx];
+  window.__vellumDebug?.('chapter', { idx, n: c.n });
   $("#r-title").textContent = c.t;
   history.replaceState(null, "", `#/read/${hashSlug(rd.slug)}/${c.n}`);
 
@@ -603,7 +614,11 @@ const chapterProgress = () => {
 const posSave = () => {
   if (state.view !== "reader" || rd.cur < 0) return;
   const c = state.chapters[rd.cur];
-  if (c) posSet(rd.slug, { n: c.n, p: chapterProgress(), at: Date.now() });
+  if (c) {
+    const p = chapterProgress();
+    posSet(rd.slug, { n: c.n, p, at: Date.now() });
+    window.__vellumDebug?.('pos', { n: c.n, p: Math.round(p * 100) / 100 });
+  }
 };
 
 const setChrome = (hide) => {
@@ -649,8 +664,25 @@ window.addEventListener(
   { passive: true },
 );
 
-const onScrollIdle = () => {
+// a held finger fires no scroll events, so the idle timer can run a trim while the reader
+// is still touching the page. Safari resolves the scroll correction against the gesture that
+// is still in progress and lands on a chapter boundary, so the trim waits for the touch to end
+let touchActive = false;
+window.addEventListener("touchstart", () => {
+  touchActive = true;
+  clearTimeout(idleTimer);
+}, { passive: true });
+const touchReleased = () => {
+  touchActive = false;
   if (state.view !== "reader" || rd.cur < 0) return;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(onScrollIdle, 300);
+};
+window.addEventListener("touchend", touchReleased, { passive: true });
+window.addEventListener("touchcancel", touchReleased, { passive: true });
+
+const onScrollIdle = () => {
+  if (state.view !== "reader" || rd.cur < 0 || touchActive) return;
   flushShift();
   trimTop();
   posSave();
@@ -847,6 +879,23 @@ const closeSheet = (restoreFocus = true) => {
 };
 $("#r-settings").onclick = openSheet;
 backdrop.onclick = closeSheet;
+
+// seven taps on the build id toggles the scroll trace, useful when a jump only shows up on
+// one device and there is no console to read
+let buildTaps = 0;
+const buildLabel = $("#set-build");
+if (buildLabel) {
+  buildLabel.textContent = typeof __BUILD_SHA__ === "string" ? __BUILD_SHA__ : "dev";
+  buildLabel.onclick = () => {
+    if (++buildTaps < 7) return;
+    buildTaps = 0;
+    try {
+      if (localStorage.getItem("vellum:debug") === "1") localStorage.removeItem("vellum:debug");
+      else localStorage.setItem("vellum:debug", "1");
+    } catch {}
+    location.reload();
+  };
+}
 
 // fullscreen is unavailable in some embedded contexts (iPhone Safari); hide the button there
 const fullscreenBtn = $("#r-fullscreen");

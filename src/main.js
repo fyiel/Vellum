@@ -53,6 +53,17 @@ const view = name => document.querySelectorAll('.den .view').forEach(v => { v.hi
 await setupNative()
 installCoverFallback()
 warmNuClearance()
+// ?debug=1 turns on the scroll trace overlay used to chase device only reader jumps
+const debugFlag = (() => {
+    const value = new URLSearchParams(location.search).get('debug')
+    if (value === '1') return true
+    if (value === '0') {
+        try { localStorage.removeItem('vellum:debug') } catch {}
+        return false
+    }
+    try { return localStorage.getItem('vellum:debug') === '1' } catch { return false }
+})()
+if (debugFlag) import('./lib/debug.js').catch(() => {})
 // Home Screen apps and existing offline libraries should retain their storage across visits.
 if (isStandalone() || dlEntries().length) void preserveOfflineStorage()
 
