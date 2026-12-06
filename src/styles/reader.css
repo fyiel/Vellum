@@ -73,9 +73,10 @@ body.reading ::-webkit-scrollbar-thumb:hover { background: #444; }
 @keyframes chfade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; } }
 .ch-block + .ch-block { margin-top: 1.4em; padding-top: 1.6em; border-top: var(--bw) solid var(--rline); }
 .reader-prose h2 { font: 400 22px/1.25 var(--pixel); -webkit-font-smoothing: none; margin: 0 0 1.1em; }
-.reader-prose p, .reader-prose .rp { margin: 0 0 .35em; }
+.reader-prose p, .reader-prose .rp { margin: 0 0 1em; }
 .reader-prose .rp.chat,
-.reader-prose .rp.chat-reply { margin-bottom: .2em; }
+.reader-prose .rp.chat-reply { margin-bottom: .25em; }
+.reader-prose .rp.chat + .rp:not(.chat):not(.chat-reply) { margin-top: .75em; }
 .reader-prose .money {
   display: inline-flex;
   flex-direction: column;
