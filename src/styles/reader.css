@@ -78,20 +78,14 @@ body.reading ::-webkit-scrollbar-thumb:hover { background: #444; }
 .reader-prose .rp.chat-reply { margin-bottom: .25em; }
 .reader-prose .rp.chat + .rp:not(.chat):not(.chat-reply) { margin-top: .75em; }
 .reader-prose .money {
-  position: relative;
-  display: inline-block;
-  padding-bottom: 11px;
+  display: inline;
   line-height: inherit;
-  vertical-align: baseline;
 }
 .reader-prose .money::after {
-  content: attr(data-fx);
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  display: block;
+  content: " " attr(data-fx);
+  display: inline;
   color: var(--rmuted);
-  font: 400 9px/1.1 var(--gohu);
+  font: 400 9px/1 var(--gohu);
   opacity: .65;
   white-space: nowrap;
   letter-spacing: .01em;
