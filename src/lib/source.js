@@ -1,7 +1,7 @@
 // source identity is inconsistent across endpoints (search sends short ids like
 // nf, discover sends full names like novelfire) so normalize everything to the full name
-const NORM = { nf: 'novelfire', mb: 'mangabaka', dm: 'dreamy', dawn: 'dawn', ndx: 'noveldex' }
-const LABEL = { novelfire: 'Novelfire', mangabaka: 'MangaBaka', dreamy: 'Dreamy', dawn: 'Dawn', noveldex: 'NovelDex', jade: 'JadeScrolls', gen: 'Genesis', fen: 'Fenrir Realm', wtl: 'WeTriedTLS', nl: 'NovelLive', rb: 'Ranobes', az: 'Azure Chronicles' }
+const NORM = { nf: 'novelfire', mb: 'mangabaka', dm: 'dreamy', dawn: 'dawn', ndx: 'noveldex', lx: 'lunox' }
+const LABEL = { novelfire: 'Novelfire', mangabaka: 'MangaBaka', dreamy: 'Dreamy', dawn: 'Dawn', noveldex: 'NovelDex', jade: 'JadeScrolls', gen: 'Genesis', fen: 'Fenrir Realm', wtl: 'WeTriedTLS', nl: 'NovelLive', rb: 'Ranobes', az: 'Azure Chronicles', lunox: 'Lunox' }
 
 const norm = s => {
     const k = String(s ?? '').toLowerCase()

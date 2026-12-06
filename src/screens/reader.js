@@ -1,4 +1,5 @@
 import DOMPurify from "dompurify";
+import { annotateMoney } from "../lib/fx.js";
 import {
   getSeries,
   getChapters,
@@ -334,6 +335,42 @@ const cleanBody = (slug, n, html) => {
     .replace(/<\/p>/g, "</div>");
 };
 
+// Lunox marks chat with a leading box-drawing character, but the protagonist's replies
+// are plain paragraphs. A plain line between chat lines is almost always him replying,
+// so give those a subtle reply style without changing the source text.
+const chatBeat = text => {
+  if (text.length > 48) return false;
+  if (/[?…]$/.test(text)) return true;
+  return /^(ah|oh|huh|what|hmm|wow|wait|no|yes|eh)\b/i.test(text);
+};
+
+const markChatLines = block => {
+  const rows = [...block.querySelectorAll(".rp")];
+  for (let i = 0; i < rows.length; i++) {
+    const text = rows[i].textContent.trim();
+    if (!text) continue;
+    if (text.startsWith("└")) {
+      rows[i].classList.add("chat");
+      continue;
+    }
+    const prev = rows[i - 1];
+    const next = rows[i + 1];
+    const prevChat = prev && (prev.classList.contains("chat") || prev.classList.contains("chat-reply"));
+    const nextChat = next && next.textContent.trim().startsWith("└");
+    if (text.startsWith("-") || (prevChat && nextChat) || ((prevChat || nextChat) && chatBeat(text))) {
+      rows[i].classList.add("chat-reply");
+    }
+  }
+};
+
+// some chapters pad every line with <p>&nbsp;</p>; those are spacing, not paragraphs
+const dropEmptyRows = block => {
+  for (const row of block.querySelectorAll(".rp")) {
+    if (row.querySelector("img,figure")) continue;
+    if (!row.textContent.replace(/\u00a0/g, " ").trim()) row.remove();
+  }
+};
+
 const makeBlock = (idx, c, ch) => {
   if (typeof ch?.html !== "string") throw new Error("bad chapter body");
   const block = document.createElement("section");
@@ -346,6 +383,9 @@ const makeBlock = (idx, c, ch) => {
     `<div class="reader-ch-meta">chapter ${esc(c.d ?? c.n)} of ${state.chapters.length}</div>` +
     (title ? `<h2>${esc(title)}</h2>` : "") +
     body;
+  dropEmptyRows(block);
+  markChatLines(block);
+  annotateMoney(block);
   blockUrls.set(block, ch.objectUrls);
   return block;
 };

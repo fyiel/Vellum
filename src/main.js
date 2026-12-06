@@ -26,6 +26,7 @@ import { cancelVideoBrowse, showVideo } from './screens/video.js'
 import { cancelVideoSeriesLoad, showVideoSeries } from './screens/video-series.js'
 import { installCoverFallback } from './lib/cover.js'
 import { isStandalone, preserveOfflineStorage } from './lib/persistence.js'
+import { refreshFx } from './lib/fx.js'
 import { dlEntries } from './lib/downloads.js'
 
 // Immersive reading and playback code stays out of the browsing shell until first use.
@@ -53,6 +54,7 @@ const view = name => document.querySelectorAll('.den .view').forEach(v => { v.hi
 await setupNative()
 installCoverFallback()
 warmNuClearance()
+void refreshFx()
 // ?debug=1 turns on the scroll trace overlay used to chase device only reader jumps
 const debugFlag = (() => {
     const value = new URLSearchParams(location.search).get('debug')
