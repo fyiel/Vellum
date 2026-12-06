@@ -78,19 +78,24 @@ body.reading ::-webkit-scrollbar-thumb:hover { background: #444; }
 .reader-prose .rp.chat-reply { margin-bottom: .25em; }
 .reader-prose .rp.chat + .rp:not(.chat):not(.chat-reply) { margin-top: .75em; }
 .reader-prose .money {
-  display: inline-flex;
-  flex-direction: column;
+  position: relative;
+  display: inline-block;
+  padding-bottom: 11px;
+  line-height: inherit;
   vertical-align: baseline;
-  line-height: 1.1;
 }
 .reader-prose .money::after {
   content: attr(data-fx);
+  position: absolute;
+  left: 0;
+  bottom: 0;
   display: block;
   color: var(--rmuted);
   font: 400 9px/1.1 var(--gohu);
   opacity: .65;
   white-space: nowrap;
   letter-spacing: .01em;
+  pointer-events: none;
 }
 .reader-prose .rp.chat-reply {
   color: var(--rtext);
