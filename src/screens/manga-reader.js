@@ -18,6 +18,10 @@ const DRAWER_BATCH = 400
 const chapterPreloads = new Map()
 const localUrls = new Set()
 let imageZoom = null
+let idleTimer = null
+let touchActive = false
+let lastScrollAt = 0
+let pendingShift = 0
 
 function trackLocalPages(content) {
     for (const page of content?.pages || []) {
@@ -167,6 +171,9 @@ function applySettings() {
 function changeSettings() {
     if (!state.content) return
     saveProgress()
+    clearTimeout(idleTimer)
+    touchActive = false
+    pendingShift = 0
     state.gen++
     state.mode = $('#mr-mode').value
     state.direction = $('#mr-direction').value
@@ -281,26 +288,66 @@ function trimImages(center) {
         figure.classList.add('dormant')
         figure.setAttribute('aria-busy', 'false')
     })
+    if (state.mode === 'scroll') queueSettle()
+}
+
+const gestureActive = () => touchActive || performance.now() - lastScrollAt < 250
+
+const shiftBy = delta => {
+    if (!delta) return
+    if (gestureActive()) pendingShift += delta
+    else window.scrollBy(0, delta)
+}
+
+const flushShift = () => {
+    const delta = pendingShift
+    pendingShift = 0
+    if (delta && state.active && state.mode === 'scroll') window.scrollBy(0, delta)
+}
+
+const settle = () => {
+    if (!state.active || state.mode !== 'scroll' || imageZoom?.active || touchActive) return
+    flushShift()
     trimChapters()
+    saveProgress()
+}
+
+const queueSettle = (delay = 200) => {
+    clearTimeout(idleTimer)
+    idleTimer = setTimeout(settle, delay)
 }
 
 function trimChapters() {
     // hard DOM bound of ~2 chapters (current plus one behind), the oldest chapter
     // drops wholesale, no virtualization library, just slice it off the front
+    if (!state.active || state.mode !== 'scroll' || imageZoom?.active || touchActive) return
     while (pages.querySelectorAll('.mr-chapter-divider').length > 1) {
         const cutoff = pages.querySelector('.mr-chapter-divider')
         // never cut a chapter the reader is inside or within one viewport of (trimTop, reader.js:414)
         if (cutoff.offsetTop + cutoff.offsetHeight > scrollY - innerHeight) break
+        // pin the first page after the cut before removing anything, then put it
+        // back at the same viewport position. height bookkeeping alone clamps on
+        // mobile while a gesture or momentum is still resolving
+        const anchor = cutoff.nextElementSibling
+        const beforeTop = anchor?.getBoundingClientRect().top ?? null
         const height = document.documentElement.scrollHeight
         for (let node = cutoff.previousSibling; node;) {
             const prev = node.previousSibling
             const url = node.querySelector?.('img')?.dataset.src
             if (url && localUrls.delete(url)) URL.revokeObjectURL(url)
-            node.remove()
             node = prev
         }
-        cutoff.remove()
-        window.scrollTo(0, Math.max(0, scrollY - (height - document.documentElement.scrollHeight)))
+        const first = pages.firstChild
+        if (!first) break
+        const range = document.createRange()
+        range.setStartBefore(first)
+        range.setEndAfter(cutoff)
+        range.deleteContents()
+
+        const removed = height - document.documentElement.scrollHeight
+        const shift = anchor && beforeTop !== null ? anchor.getBoundingClientRect().top - beforeTop : null
+        if (shift !== null && Number.isFinite(shift) && (Math.abs(shift) > 1 || !removed)) window.scrollBy(0, shift)
+        else window.scrollTo(0, Math.max(0, scrollY - removed))
     }
 }
 
@@ -457,7 +504,7 @@ function imageLoaded(image) {
         const before = figure.getBoundingClientRect()
         figure.style.aspectRatio = `${image.naturalWidth} / ${image.naturalHeight}`
         const grown = figure.getBoundingClientRect().height - before.height
-        if (state.mode === 'scroll' && grown && before.top < 0) window.scrollBy(0, grown)
+        if (state.mode === 'scroll' && grown && before.top < 0) shiftBy(grown)
     }
     if (figure === pageElement(state.page) && !state.firstImageMeasured) {
         state.firstImageMeasured = true
@@ -681,7 +728,6 @@ function trapDrawerFocus(event) {
 }
 
 let wired = false
-let idleTimer = null
 function wire() {
     if (wired) return
     wired = true
@@ -758,11 +804,24 @@ function wire() {
     window.addEventListener('scroll', () => {
         if (!state.active || state.mode === 'paged' || imageZoom.active) return
         state.scrolled = true
+        lastScrollAt = performance.now()
         maybeStreamNext()
         if (!state.hidden && scrollY > 40 && !document.activeElement.closest('.mreader-chrome')) setChrome(true)
-        clearTimeout(idleTimer)
-        idleTimer = setTimeout(saveProgress, 200)
+        queueSettle()
     }, { passive: true })
+    // throwing away the oldest chapter is a document mutation, so it waits for the
+    // scroll to settle. doing it mid-gesture lets the browser clamp to the new end
+    // before the correction lands, which is the snap to the end of the chapter
+    window.addEventListener('touchstart', () => {
+        touchActive = true
+        clearTimeout(idleTimer)
+    }, { passive: true })
+    const releaseTouch = () => {
+        touchActive = false
+        queueSettle(250)
+    }
+    window.addEventListener('touchend', releaseTouch, { passive: true })
+    window.addEventListener('touchcancel', releaseTouch, { passive: true })
     window.addEventListener('keydown', event => {
         if (!state.active || trapDrawerFocus(event) || drawer.classList.contains('open') || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.target.closest('input, textarea, select')) return
         if (event.key === 'Escape') { imageZoom.reset(); setChrome(false); return }
@@ -796,6 +855,10 @@ export async function showMangaReader(key, id) {
     clearChapterPreloads(state.key === key ? [id] : [])
     const entry = state.key === key && state.enterAt?.id === id ? state.enterAt : null
     state.enterAt = null
+    clearTimeout(idleTimer)
+    touchActive = false
+    lastScrollAt = 0
+    pendingShift = 0
     imageZoom.reset()
     saveProgress()
     releaseAllLocalPages()
@@ -902,6 +965,10 @@ export function closeMangaReader() {
     if (!state.active) return
     clearChapterOrder()
     clearChapterPreloads()
+    clearTimeout(idleTimer)
+    touchActive = false
+    lastScrollAt = 0
+    pendingShift = 0
     imageZoom.reset()
     saveProgress()
     // downloaded chapters hand out object URLs; hand them back, including streamed chapters
@@ -914,7 +981,6 @@ export function closeMangaReader() {
     state.pageObserver?.disconnect()
     state.loadObserver = null
     state.pageObserver = null
-    clearTimeout(idleTimer)
     closeDrawer(false)
     reader.classList.remove('active', 'hide-chrome')
     reader.inert = false

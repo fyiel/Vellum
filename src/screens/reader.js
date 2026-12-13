@@ -723,7 +723,15 @@ window.addEventListener("touchcancel", touchReleased, { passive: true });
 
 const onScrollIdle = () => {
   if (state.view !== "reader" || rd.cur < 0 || touchActive) return;
+  // a pending image correction scrolls the page; trim only after that programmatic
+  // scroll has settled, or the trim correction can be resolved against it
+  const shifting = pendingShift;
   flushShift();
+  if (shifting) {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(onScrollIdle, 150);
+    return;
+  }
   trimTop();
   posSave();
   if (chapterProgress() >= 0.98) {
