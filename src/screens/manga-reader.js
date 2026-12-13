@@ -22,6 +22,43 @@ let idleTimer = null
 let touchActive = false
 let lastScrollAt = 0
 let pendingShift = 0
+const imageRetryTimers = new WeakMap()
+const IMAGE_RETRY_DELAYS = [1500, 4000, 9000, 20000]
+
+const clearImageRetry = figure => {
+    const timer = figure && imageRetryTimers.get(figure)
+    if (timer) clearTimeout(timer)
+    if (figure) imageRetryTimers.delete(figure)
+}
+
+const nearCurrentPage = figure => {
+    if (!state.content) return true
+    const index = Number(figure?.dataset.page) - state.pageBase
+    return Number.isFinite(index) && Math.abs(index - state.page) <= 10
+}
+
+const scheduleImageRetry = (figure, extraDelay = 0) => {
+    if (!figure || !navigator.onLine || figure.classList.contains('loaded') || figure.classList.contains('dormant')) return
+    const attempts = Number(figure.dataset.retries || 0)
+    if (attempts >= IMAGE_RETRY_DELAYS.length) return
+    figure.dataset.retries = String(attempts + 1)
+    clearImageRetry(figure)
+    const timer = setTimeout(() => {
+        imageRetryTimers.delete(figure)
+        if (!figure.isConnected || !state.active || figure.classList.contains('loaded') || figure.classList.contains('dormant')) return
+        loadFigure(figure, true)
+    }, IMAGE_RETRY_DELAYS[attempts] + extraDelay)
+    imageRetryTimers.set(figure, timer)
+}
+
+const retryFailedImages = () => {
+    if (!state.active) return
+    pages.querySelectorAll('.manga-page.failed').forEach((figure, index) => {
+        if (!nearCurrentPage(figure)) return
+        figure.dataset.retries = '0'
+        scheduleImageRetry(figure, Math.min(index, 4) * 250)
+    })
+}
 
 function trackLocalPages(content) {
     for (const page of content?.pages || []) {
@@ -222,8 +259,12 @@ function updatePageLayout() {
 function loadFigure(figure, bust = false) {
     let image = figure?.querySelector('img')
     if (!image) return
+    // A failed image that is still in view should heal when an observer or page change
+    // touches it again, even after the automatic retry budget is exhausted.
+    if (!bust && figure.classList.contains('failed') && Date.now() - Number(figure.dataset.failedAt || 0) > 1200) bust = true
     image.fetchPriority = Number(figure.dataset.page) === state.pageBase + state.page ? 'high' : 'low'
     if (image.hasAttribute('src') && !bust) return
+    clearImageRetry(figure)
     let src = image.dataset.src
     if (!bust) {
         const preload = chapterPreloads.get(state.id)
@@ -243,6 +284,7 @@ function loadFigure(figure, bust = false) {
         const url = new URL(src, location.href)
         url.searchParams.set('_retry', Date.now())
         src = url.href
+        delete figure.dataset.failedAt
     }
     figure.classList.remove('failed', 'loaded', 'dormant')
     figure.classList.add('loading')
@@ -276,6 +318,9 @@ function trimImages(center) {
     const anchor = state.pageBase + center
     pages.querySelectorAll('.manga-page').forEach(figure => {
         if (Math.abs(Number(figure.dataset.page) - anchor) <= 7) return
+        clearImageRetry(figure)
+        figure.dataset.retries = '0'
+        delete figure.dataset.failedAt
         const image = figure.querySelector('img')
         if (state.mode === 'paged') {
             image?.removeAttribute('src')
@@ -497,6 +542,11 @@ function setPage(index, fromScroll = false) {
 
 function imageLoaded(image) {
     const figure = image.closest('.manga-page')
+    clearImageRetry(figure)
+    if (figure) {
+        figure.dataset.retries = '0'
+        delete figure.dataset.failedAt
+    }
     figure?.classList.remove('loading', 'failed', 'dormant')
     figure?.classList.add('loaded')
     figure?.setAttribute('aria-busy', 'false')
@@ -778,16 +828,26 @@ function wire() {
     pages.addEventListener('error', event => {
         if (event.target.tagName !== 'IMG') return
         const figure = event.target.closest('.manga-page')
-        figure?.classList.remove('loading', 'loaded')
-        figure?.classList.add('failed')
-        figure?.setAttribute('aria-busy', 'false')
-        const label = figure?.querySelector('figcaption span')
+        if (!figure) return
+        clearImageRetry(figure)
+        figure.dataset.failedAt = String(Date.now())
+        figure.classList.remove('loading', 'loaded')
+        figure.classList.add('failed')
+        figure.setAttribute('aria-busy', 'false')
+        const label = figure.querySelector('figcaption span')
         if (label && !navigator.onLine) label.textContent = `Page ${Number(figure.dataset.page) + 1} is unavailable offline`
+        scheduleImageRetry(figure)
     }, true)
     pages.addEventListener('click', event => {
         const retry = event.target.closest('[data-page-retry]')
         if (retry) {
-            loadFigure(retry.closest('.manga-page'), true)
+            const figure = retry.closest('.manga-page')
+            clearImageRetry(figure)
+            if (figure) {
+                figure.dataset.retries = '0'
+                delete figure.dataset.failedAt
+            }
+            loadFigure(figure, true)
             return
         }
         if (event.target.closest('button, a')) return
@@ -846,7 +906,11 @@ function wire() {
         } else jumpPage(offset)
     })
     window.addEventListener('pagehide', saveProgress)
-    document.addEventListener('visibilitychange', () => { if (document.hidden) saveProgress() })
+    window.addEventListener('online', retryFailedImages)
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) saveProgress()
+        else retryFailedImages()
+    })
 }
 
 export async function showMangaReader(key, id) {

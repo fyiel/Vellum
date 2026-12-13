@@ -443,7 +443,7 @@ test('walks MangaHub chapter boundaries and recovers a failed image', async ({ p
     { id: 'chapter-1', number: 1, title: 'The first page' },
   ]
   const series = { key, kind: 'manga', format: 'manga', title: 'Stone', cover: null }
-  let firstImage = true
+  let allowImage = false
 
   await page.route('**/read/api/manga/**', async route => {
     const url = new URL(route.request().url())
@@ -459,10 +459,7 @@ test('walks MangaHub chapter boundaries and recovers a failed image', async ({ p
       }) })
     }
     if (url.pathname.endsWith('/image')) {
-      if (firstImage) {
-        firstImage = false
-        return route.abort('failed')
-      }
+      if (!allowImage) return route.abort('failed')
       return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200"><rect width="100%" height="100%" fill="#171717"/></svg>' })
     }
     return route.abort()
@@ -477,6 +474,7 @@ test('walks MangaHub chapter boundaries and recovers a failed image', async ({ p
   await expect(page.locator('.mr-chapter-divider')).toHaveCount(0)
   await expect(page.locator('#mr-pages .manga-page[data-page="0"]')).toHaveClass(/failed/)
   page._vellumErrors.length = 0
+  allowImage = true
   await page.locator('[data-page-retry="0"]').click()
   await expect.poll(() => page.locator('#mr-pages .manga-page[data-page="0"] img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0)
   await expect(page.locator('#mr-step a')).toHaveCount(1)

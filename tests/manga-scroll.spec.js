@@ -519,10 +519,10 @@ test('retries a failed page from a previously streamed manga chapter', async ({ 
       }),
     })
   })
+  let allowImage = false
   await page.route('**/read/api/manga/image?**', route => {
     const url = new URL(route.request().url())
-    if (url.searchParams.get('id') === 'chapter-1' && url.searchParams.get('page') === '59'
-        && !url.searchParams.has('_retry')) {
+    if (url.searchParams.get('id') === 'chapter-1' && url.searchParams.get('page') === '59' && !allowImage) {
       return route.fulfill({ status: 503, body: '' })
     }
     return route.fulfill({
@@ -542,10 +542,48 @@ test('retries a failed page from a previously streamed manga chapter', async ({ 
   const failedPage = page.locator('#mr-pages .manga-page[data-page="59"]')
   await expect(failedPage).toHaveClass(/failed/)
 
+  allowImage = true
   await failedPage.locator('[data-page-retry]').click()
   await expect(failedPage).toHaveClass(/loaded/)
   await expect(failedPage.locator('img')).toHaveAttribute('src', /id=chapter-1.*page=59.*_retry=/)
   await expect(page.locator('#mr-pages .manga-page[data-page="119"] img')).not.toHaveAttribute('src', /_retry=/)
+})
+
+test('automatically retries a transient manga page failure', async ({ page }) => {
+  const key = 'mf:auto-retry'
+  const chapter = { id: 'chapter-1', number: 1, language: 'en' }
+  await page.route('**/read/api/manga/series/**', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ key, kind: 'manga', format: 'manhwa', title: 'Auto Retry' }),
+  }))
+  await page.route('**/read/api/manga/chapters?**', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ key, chapters: [chapter], partial: false, errors: [] }),
+  }))
+  await page.route('**/read/api/manga/chapter?**', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({
+      key, chapter,
+      pages: [{ url: `/read/api/manga/image?key=mf%3Aauto-retry&id=chapter-1&page=0`, width: 900, height: 1200 }],
+    }),
+  }))
+  await page.route('**/read/api/manga/image?**', route => {
+    const url = new URL(route.request().url())
+    // Only the cache-busted automatic retry may succeed.
+    if (url.searchParams.get('page') === '0' && !url.searchParams.has('_retry')) {
+      return route.fulfill({ status: 503, body: '' })
+    }
+    return route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200"/>',
+    })
+  })
+
+  await page.goto(`${app}#/manga/read/mf%3Aauto-retry/chapter-1`)
+  const figure = page.locator('#mr-pages .manga-page[data-page="0"]')
+  await expect(figure.locator('img')).toHaveAttribute('src', /_retry=/, { timeout: 10_000 })
+  await expect.poll(() => figure.locator('img').evaluate(image => image.naturalWidth), { timeout: 10_000 }).toBeGreaterThan(0)
+  await expect(figure).toHaveClass(/loaded/)
 })
 
 test('a failed next-chapter stream reports the error and can retry in place', async ({ page }) => {
