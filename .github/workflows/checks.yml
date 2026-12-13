@@ -24,6 +24,12 @@ jobs:
           # All provider-dependent cases are tagged @live; unmocked API calls fail locally.
           VITE_API_HOST: http://127.0.0.1:9
           VELLUM_TEST_PORT: '5173'
+      - name: surface browser failures
+        if: failure()
+        run: |
+          find test-results -name 'error-context.md' -print -exec sed -n '1,60p' {} \;
+          failures=$(find test-results -name 'error-context.md' -printf '%h\n' | sed 's#test-results/##' | head -5 | tr '\n' ' ')
+          echo "::error title=Playwright failures::${failures:-unknown}"
       - run: bun run build
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
