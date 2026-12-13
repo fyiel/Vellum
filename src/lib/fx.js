@@ -1,4 +1,4 @@
-// in-world conversion: 1 LP = 10,000 KRW (1,172 LP ≈ 11.72M won in ch20)
+// won to USD only; other money units are left exactly as written
 const KEY = 'vellum:fx:krwusd'
 const FALLBACK = 1320
 const readRate = () => {
@@ -9,8 +9,6 @@ const readRate = () => {
 }
 let krwPerUsd = readRate()
 let refreshing = null
-
-export const getKrwPerUsd = () => krwPerUsd
 
 export function refreshFx() {
     if (refreshing) return refreshing
@@ -38,21 +36,14 @@ const compact = (n, symbol = '') => {
     return `${symbol}${short(n)}`
 }
 
-const UNIT_LP = /^lp$/i
 const UNIT_WON = /^(won|krw|원)$/i
 
 export function fxLabel(amount, unit) {
-    if (!Number.isFinite(amount) || amount <= 0) return ''
-    const lp = UNIT_LP.test(unit) ? amount : UNIT_WON.test(unit) ? amount / 10000 : null
-    if (lp === null) return ''
-    const krw = lp * 10000
-    const usd = krw / krwPerUsd
-    if (UNIT_LP.test(unit)) return `≈ ${compact(krw, '₩')} · ${compact(usd, '$')}`
-    const lpPart = lp >= 1 ? ` · ${compact(lp)} LP` : ''
-    return `≈ ${compact(usd, '$')}${lpPart}`
+    if (!Number.isFinite(amount) || amount <= 0 || !UNIT_WON.test(unit)) return ''
+    return `≈ ${compact(amount / krwPerUsd, '$')}`
 }
 
-const MONEY = /(\d[\d,]*(?:\.\d+)?)\s*(k|m|b|thousand|million|billion)?\s*(LP|won|KRW|원)(?![A-Za-z])/gi
+const MONEY = /(\d[\d,]*(?:\.\d+)?)\s*(k|m|b|thousand|million|billion)?\s*(won|KRW|원)(?![A-Za-z])/gi
 const MULT = { k: 1e3, m: 1e6, b: 1e9, thousand: 1e3, million: 1e6, billion: 1e9 }
 
 export function annotateMoney(root) {
