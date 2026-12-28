@@ -74,6 +74,9 @@ body.reading ::-webkit-scrollbar-thumb:hover { background: #444; }
 .ch-block + .ch-block { margin-top: 1.4em; padding-top: 1.6em; border-top: var(--bw) solid var(--rline); }
 .reader-prose h2 { font: 400 22px/1.25 var(--pixel); -webkit-font-smoothing: none; margin: 0 0 1.1em; }
 .reader-prose p, .reader-prose .rp { margin: 0 0 1em; }
+/* WeTried wraps system/gallery messages in blockquote; the UA 40px side margin makes them look centered on phones */
+.reader-prose blockquote { margin: 1em 0; padding: 0; }
+.reader-prose blockquote p:last-child { margin-bottom: 0; }
 .reader-prose .rp.chat,
 .reader-prose .rp.chat-reply { margin-bottom: .25em; }
 .reader-prose .rp.chat + .rp:not(.chat):not(.chat-reply) { margin-top: .75em; }

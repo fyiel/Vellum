@@ -8,6 +8,33 @@ const chapters = [1, 2, 3, 4, 5].map(n => ({ n, t: `Chapter ${n}` }))
 const body = (n, count = 42) =>
     Array.from({ length: count }, (_, i) => `<p>c${n}p${i} ${'lorem ipsum dolor sit amet consectetur '.repeat(3)}</p>`).join('')
 
+test('keeps source blockquotes flush with prose on phones', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const slug = 'blockquote-phone'
+    await page.route('**/read/api/chapters?**', route => route.fulfill({
+        json: { chapters: [{ n: 1, t: 'One' }], total: 1, errors: [] },
+    }))
+    await page.route('**/read/api/chapter?**', route => route.fulfill({
+        json: { n: 1, title: 'One', html: '<p>Before the window.</p><blockquote><p>[System] Window text.</p></blockquote><p>After the window.</p>' },
+    }))
+    await page.route('**/read/api/series/**', route => route.fulfill({
+        json: { key: `nf:${slug}`, nfSlug: slug, title: 'Blockquote test' },
+    }))
+
+    await page.goto(`${app}#/read/${slug}/1`)
+    await expect(page.locator('#reader .ch-block')).toHaveCount(1)
+    const box = await page.evaluate(() => {
+        const p = document.querySelector('.reader-prose .ch-block > .rp')
+        const bq = document.querySelector('.reader-prose blockquote')
+        const a = p.getBoundingClientRect()
+        const b = bq.getBoundingClientRect()
+        return { leftDiff: Math.abs(a.left - b.left), widthDiff: Math.abs(a.width - b.width), bqMargin: getComputedStyle(bq).marginLeft }
+    })
+    expect(box.leftDiff).toBeLessThan(1)
+    expect(box.widthDiff).toBeLessThan(1)
+    expect(box.bqMargin).toBe('0px')
+})
+
 test('saves the previous chapter position before a rapid chapter switch that fails', async ({ page }) => {
     const slug = 'switch-after-scroll'
     await page.route(`**/read/api/chapters?slug=${slug}`, route => route.fulfill({
