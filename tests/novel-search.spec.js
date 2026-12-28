@@ -111,6 +111,24 @@ test('applies source selection to search requests and keeps each selection in it
     expect(requests).toEqual([null, 'noveldex', 'az,noveldex'])
 })
 
+test('offers KJ Translations as a source filter', async ({ page }) => {
+    const requests = []
+    await page.route('**/read/api/search?**', route => {
+        const sources = new URL(route.request().url()).searchParams.get('sources')
+        requests.push(sources)
+        return reply(route, { results: sources === 'kjtranslations' ? [row('kj:chosen', 'KJ match', 'kj')] : [], pending: false })
+    })
+    await page.locator('#dsearch').fill('semi')
+    await expect(page.locator('#dlist')).toContainText('no results')
+    await page.locator('#ftoggle').click()
+    const chip = page.locator('#dsource [data-src="kjtranslations"]')
+    await expect(chip).toHaveText('KJ Translations')
+    await chip.click()
+    await page.locator('#fapply').click()
+    await expect(page.locator('#dlist')).toContainText('KJ match')
+    await expect.poll(() => requests.at(-1)).toBe('kjtranslations')
+})
+
 test('no-query discovery sends applied sources, paginates them and resets to trending', async ({ page }) => {
     await expect(page.locator('#dlist')).toContainText('nothing trending right now')
     const requests = []
