@@ -46,6 +46,11 @@ export const getChapter = (slug, n, { signal } = {}) => {
     return cached(`chapter:${slug}:${n}`, 24 * HOUR, () => requireValue(apiGet(`/read/api/chapter?slug=${enc(slug)}&n=${n}`, { signal, ...(slug.startsWith('rb:') ? { timeoutMs: 65_000 } : slug.startsWith('lx:') ? { timeoutMs: 85_000 } : {}) }), accept, 'chapter unavailable'), { accept, signal })
 }
 
+// Illustrations are intentionally not cached with the chapter: an image agent can add
+// one at any time and the next chapter load should pick it up immediately.
+export const getChapterGallery = (slug, n, { signal } = {}) =>
+    apiGet(`/read/api/gallery?slug=${enc(slug)}&chapter=${enc(n)}`, { signal, timeoutMs: 8_000, retry: false })
+
 export const prefetchChapter = (slug, n, opts) => { getChapter(slug, n, opts).catch(() => {}) }
 
 const discoverQuery = params => {

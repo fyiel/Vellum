@@ -105,6 +105,21 @@ body.reading ::-webkit-scrollbar-thumb:hover { background: #444; }
   display: block; width: 100%; max-width: 100%; height: auto;
   object-fit: contain; image-rendering: auto;
 }
+/* gallery illustrations injected from /read/api/gallery (key moments and forum-post attachments) */
+.reader-prose .gallery-illust { width: 100%; margin: 1.35em 0 1.15em; padding: 0; }
+.reader-prose .gallery-illust-media { display: flex; flex-direction: column; gap: 8px; }
+.reader-prose .gallery-illust img {
+  display: block; width: 100%; max-width: 100%; height: auto;
+  border: var(--bw) solid var(--rline); background: var(--rbg);
+  object-fit: contain; image-rendering: auto;
+}
+.reader-prose .gallery-illust figcaption {
+  margin-top: .5em; color: var(--rmuted);
+  font: 400 12px/1.45 var(--gohu); -webkit-font-smoothing: none;
+}
+.reader-prose .gallery-illust[data-kind="post"] { margin: .75em 0 1.15em; }
+.reader-prose .gallery-illust[data-kind="post"] img { border-style: dashed; }
+.reader-prose blockquote .gallery-illust { margin: .6em 0 .8em; }
 .reader-prose img { max-width: 100%; height: auto; }
 /* source HTML can carry inline emphasis and lists, JadeScrolls renders system AI voice lines as bold italic li in a ul, show those as a terminal style callout rather than plain bullets */
 .reader-prose ul, .reader-prose ol {

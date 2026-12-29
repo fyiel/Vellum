@@ -4,9 +4,11 @@ import {
   getSeries,
   getChapters,
   getChapter,
+  getChapterGallery,
   prefetchChapter,
   seriesKey,
 } from "../lib/api.js";
+import { apiUrl } from "../lib/http.js";
 import { go, back, hashSlug } from "../lib/router.js";
 import { loadDownloadedNovelChapter, novelDlEntry } from "../lib/dl-novel.js";
 import { dlEntries } from "../lib/downloads.js";
@@ -276,16 +278,26 @@ const localChapter = async (slug, n, signal) => {
   if (chapter) chapter.objectUrls = [...new Set([...chapter.html.matchAll(/src="(blob:[^"]+)"/g)].map(match => match[1]))];
   return chapter;
 };
+const fetchGallery = (n) => getChapterGallery(rd.slug, n, { signal: rd.ctrl?.signal })
+  .then(data => Array.isArray(data?.items) ? data.items : [])
+  .catch(() => []);
 const fetchChapter = async (n) => {
   const { slug, ctrl } = rd;
+  // Overlay art is an enhancement: never hold up the chapter body on the gallery request.
+  const gallery = fetchGallery(n);
+  let chapter;
   const local = await localChapter(slug, n, ctrl?.signal);
-  if (local) return local;
-  try { return await getChapter(slug, n, { signal: ctrl?.signal }); }
-  catch (error) {
-    const fallback = await localChapter(slug, n, ctrl?.signal);
-    if (fallback) return fallback;
-    throw error;
+  if (local) chapter = local;
+  else {
+    try { chapter = await getChapter(slug, n, { signal: ctrl?.signal }); }
+    catch (error) {
+      const fallback = await localChapter(slug, n, ctrl?.signal);
+      if (!fallback) throw error;
+      chapter = fallback;
+    }
   }
+  chapter.gallery = gallery;
+  return chapter;
 };
 
 const prefetch = (idx) => {
@@ -371,6 +383,126 @@ const dropEmptyRows = block => {
   }
 };
 
+// Gallery illustrations arrive separately from the cached chapter HTML. Anchors match
+// visible text with the same case/whitespace/quote/dash folding as the backend.
+const galleryText = value => String(value ?? "")
+  .normalize("NFKC")
+  .replace(/[\u2018\u2019]/g, "'")
+  .replace(/[\u201c\u201d]/g, '"')
+  .replace(/[\u2013\u2014]/g, "-")
+  .replace(/\s+/g, " ")
+  .trim()
+  .toLowerCase();
+
+const galleryAnchor = (block, anchor, occurrence = 1) => {
+  const needle = galleryText(anchor);
+  if (!needle) return null;
+  const leaves = ".rp, li, figcaption, td, th, h1, h2, h3, h4, h5, h6, pre";
+  const candidates = [];
+  for (const el of block.querySelectorAll(`${leaves}, blockquote`)) {
+    if (el.matches(":scope > h2") || el.closest(".gallery-illust")) continue;
+    if (!galleryText(el.textContent).includes(needle)) continue;
+    if (el.matches("blockquote") && [...el.querySelectorAll(leaves)].some(child => galleryText(child.textContent).includes(needle))) continue;
+    candidates.push(el);
+  }
+  return candidates[occurrence - 1] ?? null;
+};
+
+const topBlockChild = (block, el) => {
+  let node = el;
+  while (node.parentElement && node.parentElement !== block) node = node.parentElement;
+  return node;
+};
+
+const galleryFigure = item => {
+  const images = Array.isArray(item?.images) ? item.images : [];
+  const media = document.createElement("div");
+  media.className = "gallery-illust-media";
+  for (const image of images) {
+    const url = typeof image?.url === "string" ? image.url : "";
+    if (!url.startsWith("/read/api/gallery/image/")) continue;
+    const img = document.createElement("img");
+    img.src = apiUrl(url);
+    img.alt = image.alt || item.caption || (item.kind === "post" ? "Gallery post illustration" : "Illustration");
+    img.loading = "lazy";
+    img.decoding = "async";
+    if (Number.isFinite(image.width) && image.width > 0) img.width = image.width;
+    if (Number.isFinite(image.height) && image.height > 0) img.height = image.height;
+    media.append(img);
+  }
+  if (!media.childElementCount) return null;
+  const figure = document.createElement("figure");
+  figure.className = "gallery-illust";
+  figure.dataset.kind = item.kind === "post" ? "post" : "moment";
+  figure.dataset.galleryId = item.id || "";
+  figure.append(media);
+  if (item.caption) {
+    const caption = document.createElement("figcaption");
+    caption.textContent = item.caption;
+    figure.append(caption);
+  }
+  return figure;
+};
+
+const applyGallery = (block, items) => {
+  const inserted = [];
+  if (!Array.isArray(items) || !items.length) return inserted;
+  const ordered = [...items].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || String(a.id || "").localeCompare(String(b.id || "")));
+  const afterCursor = new Map();
+  const insertAfter = (base, figure) => {
+    const previous = afterCursor.get(base) || base;
+    previous.after(figure);
+    afterCursor.set(base, figure);
+  };
+  for (const item of ordered) {
+    if (!item || typeof item !== "object") continue;
+    const figure = galleryFigure(item);
+    if (!figure) continue;
+    const placement = item.placement || "after";
+    if (placement === "chapter-end") {
+      block.append(figure);
+      inserted.push(figure);
+      continue;
+    }
+    if (placement === "chapter-start") {
+      const meta = block.querySelector(":scope > .reader-ch-meta");
+      const heading = meta?.nextElementSibling;
+      const base = heading?.tagName === "H2" ? heading : meta;
+      if (base) insertAfter(base, figure);
+      else block.prepend(figure);
+      inserted.push(figure);
+      continue;
+    }
+    const target = galleryAnchor(block, item.anchor, Number(item.occurrence) || 1);
+    if (!target) {
+      window.__vellumDebug?.("gallery-unresolved", { id: item.id, anchor: item.anchor });
+      continue;
+    }
+    let base = target;
+    if (placement.endsWith("-block")) base = target.closest("blockquote") || topBlockChild(block, target);
+    if (placement.startsWith("before")) base.before(figure);
+    else insertAfter(base, figure);
+    inserted.push(figure);
+  }
+  return inserted;
+};
+
+const attachGallery = (block, value) => {
+  if (!value) return;
+  const apply = items => {
+    if (!block.isConnected) return;
+    const inserted = applyGallery(block, items);
+    if (!inserted.length) return;
+    for (const figure of inserted) {
+      const rect = figure.getBoundingClientRect();
+      if (rect.top < 0 && rect.height) shiftBy(rect.height);
+    }
+    rebuildOffsets();
+  };
+  if (typeof value.then === "function") value.then(apply).catch(() => {});
+  else apply(value);
+};
+
 const makeBlock = (idx, c, ch) => {
   if (typeof ch?.html !== "string") throw new Error("bad chapter body");
   const block = document.createElement("section");
@@ -387,6 +519,7 @@ const makeBlock = (idx, c, ch) => {
   markChatLines(block);
   annotateMoney(block);
   blockUrls.set(block, ch.objectUrls);
+  attachGallery(block, ch.gallery);
   return block;
 };
 

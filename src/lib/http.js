@@ -81,11 +81,11 @@ async function request(path, signal, timeoutMs) {
     }
 }
 
-export async function apiGet(path, { signal, timeoutMs = TIMEOUT_MS } = {}) {
+export async function apiGet(path, { signal, timeoutMs = TIMEOUT_MS, retry = true } = {}) {
     try {
         return await request(path, signal, timeoutMs)
     } catch (error) {
-        if (signal?.aborted || error.name === 'AbortError') throw error
+        if (!retry || signal?.aborted || error.name === 'AbortError') throw error
         const transient = error.code !== 'provider_blocked' && (typeof error.retryable === 'boolean'
             ? error.retryable
             : !error.status || error.status === 408 || error.status === 429 || error.status >= 500)
