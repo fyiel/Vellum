@@ -50,9 +50,10 @@
   },
   "overrides": {
     "cross-spawn": "^7.1.2",
-    "glob": "^14.0.7",
-    "tar": "^8.1.0",
-    "minimatch": "^11.0.10"
+    "@isaacs/nonrecursive-glob-match": "^1.1.15",
+    "glob": "^15.0.21",
+    "tar": "^8.2.4",
+    "minimatch": "^11.0.33"
   },
   "patchedDependencies": {
     "@capacitor/cli@6.2.3": "patches/@capacitor%2Fcli@6.2.3.patch"
