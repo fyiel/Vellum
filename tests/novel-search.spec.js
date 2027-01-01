@@ -111,6 +111,37 @@ test('applies source selection to search requests and keeps each selection in it
     expect(requests).toEqual([null, 'noveldex', 'az,noveldex'])
 })
 
+test('offers Kat Reading Cafe as a source filter', async ({ page }) => {
+    const requests = []
+    await page.route('**/read/api/search?**', route => {
+        const sources = new URL(route.request().url()).searchParams.get('sources')
+        requests.push(sources)
+        return reply(route, { results: sources === 'katreadingcafe' ? [row('kat:chosen', 'Kat match', 'kat')] : [], pending: false })
+    })
+    const chip = page.locator('#dsource [data-src="katreadingcafe"]')
+    await expect(chip).toHaveText('Kat Reading Cafe')
+    await page.locator('#dsearch').fill('white snake')
+    await expect(page.locator('#dlist')).toContainText('no results')
+    await page.locator('#ftoggle').click()
+    await chip.click()
+    await page.locator('#fapply').click()
+    await expect(page.locator('#dlist')).toContainText('Kat match')
+    await expect.poll(() => requests.at(-1)).toBe('katreadingcafe')
+    await expect(page.locator('#dlist .dcard')).toHaveAttribute('data-key', 'kat:chosen')
+})
+
+test('label-normalized sources map Kat Reading Cafe to its chip', async ({ page }) => {
+    const mapped = await page.evaluate(async () => {
+        const { srcIds, srcLabel } = await import('/src/lib/source.js')
+        return {
+            id: srcIds({ source: 'kat' })[0],
+            label: srcLabel('kat'),
+            nameId: srcIds({ sourceName: 'Kat Reading Cafe' })[0],
+        }
+    })
+    expect(mapped).toEqual({ id: 'katreadingcafe', label: 'Kat Reading Cafe', nameId: 'katreadingcafe' })
+})
+
 test('offers KJ Translations as a source filter', async ({ page }) => {
     const requests = []
     await page.route('**/read/api/search?**', route => {

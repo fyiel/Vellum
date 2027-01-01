@@ -17,8 +17,9 @@ const requireValue = (promise, accept, message) => promise.then(value => {
 export const searchNovels = (q, { signal, sources = [], genres, tags, status, minRating, length, sort, order } = {}) => {
     const selected = [...new Set(sources)].sort()
     const qs = discoverQuery({ q: q.trim(), progressive: 1, sources: selected, genres, tags, status, minRating, length, sort, order })
-    // Lunox answers through a slow WordPress search, give it room when a reader picked it
-    const timeoutMs = selected.includes('lx') || selected.includes('lunox') ? 30_000 : 8_000
+    // Lunox and Kat answer through slow WordPress endpoints, give them room when a reader picked them
+    const timeoutMs = selected.includes('lx') || selected.includes('lunox')
+        || selected.includes('kat') || selected.includes('katreadingcafe') ? 30_000 : 8_000
     return cached(`search:instant3:${qs}`, MIN,
         () => apiGet(`/read/api/search?${qs}`, { signal, timeoutMs }),
         { signal, swr: false, accept: data => hasResults(data) && !data.pending })
@@ -27,7 +28,7 @@ export const searchNovels = (q, { signal, sources = [], genres, tags, status, mi
 export const getSeries = (key, { signal } = {}) => {
     const valid = d => typeof d?.title === 'string' && d.title.trim().length > 0
     const accept = d => valid(d) && !d.metadataPending
-    return cached(`series:nu6:${key}`, 6 * HOUR, () => requireValue(apiGet(`/read/api/series/${enc(key)}`, { signal, timeoutMs: key.startsWith('rb:') ? 65_000 : key.startsWith('lx:') ? 85_000 : 25_000 }), valid, 'series unavailable'), { accept, signal })
+    return cached(`series:nu6:${key}`, 6 * HOUR, () => requireValue(apiGet(`/read/api/series/${enc(key)}`, { signal, timeoutMs: key.startsWith('rb:') || key.startsWith('kat:') ? 65_000 : key.startsWith('lx:') ? 85_000 : 25_000 }), valid, 'series unavailable'), { accept, signal })
 }
 
 export const getChapters = (slug, { signal, fresh = false } = {}) => {
@@ -37,13 +38,14 @@ export const getChapters = (slug, { signal, fresh = false } = {}) => {
         && (d.total == null || (Number.isInteger(d.total) && d.total === d.chapters.length))
     const ranobes = slug.startsWith('rb:')
     const lunox = slug.startsWith('lx:')
+    const kat = slug.startsWith('kat:')
     const accept = d => valid(d) && (d.expectedTotal == null || d.expectedTotal <= d.chapters.length)
-    return cached(`chapters:${ranobes ? 'rb2:' : ''}${slug}`, 30 * MIN, () => requireValue(apiGet(`/read/api/chapters?slug=${enc(slug)}`, { signal, ...(ranobes ? { timeoutMs: 25_000 } : lunox ? { timeoutMs: 85_000 } : {}) }), valid, 'chapter list unavailable'), { accept, signal, fresh })
+    return cached(`chapters:${ranobes ? 'rb2:' : ''}${slug}`, 30 * MIN, () => requireValue(apiGet(`/read/api/chapters?slug=${enc(slug)}`, { signal, ...(ranobes ? { timeoutMs: 25_000 } : lunox ? { timeoutMs: 85_000 } : kat ? { timeoutMs: 65_000 } : {}) }), valid, 'chapter list unavailable'), { accept, signal, fresh })
 }
 
 export const getChapter = (slug, n, { signal } = {}) => {
     const accept = d => typeof d?.html === 'string' && d.html.trim().length > 0
-    return cached(`chapter:${slug}:${n}`, 24 * HOUR, () => requireValue(apiGet(`/read/api/chapter?slug=${enc(slug)}&n=${n}`, { signal, ...(slug.startsWith('rb:') ? { timeoutMs: 65_000 } : slug.startsWith('lx:') ? { timeoutMs: 85_000 } : {}) }), accept, 'chapter unavailable'), { accept, signal })
+    return cached(`chapter:${slug}:${n}`, 24 * HOUR, () => requireValue(apiGet(`/read/api/chapter?slug=${enc(slug)}&n=${n}`, { signal, ...(slug.startsWith('rb:') || slug.startsWith('kat:') ? { timeoutMs: 65_000 } : slug.startsWith('lx:') ? { timeoutMs: 85_000 } : {}) }), accept, 'chapter unavailable'), { accept, signal })
 }
 
 // Illustrations are intentionally not cached with the chapter: an image agent can add
